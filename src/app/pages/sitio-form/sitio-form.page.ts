@@ -1,4 +1,10 @@
 import { Component, OnInit } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
+import { LoadingController, NavController, ToastController } from '@ionic/angular';
+import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
+import { SitioTuristico } from '../../models/sitio.model';
+import { Sitios } from '../../services/sitios';
+import { Ubicacion } from '../../services/ubicacion';
 
 @Component({
   selector: 'app-sitio-form',
@@ -8,6 +14,9 @@ import { Component, OnInit } from '@angular/core';
 })
 export class SitioFormPage implements OnInit {
   modoEdicion: boolean = false;
+  private sitioIdEdicion?: number;
+  private favoritoOriginal: boolean = false;
+  private fechaRegistroOriginal?: string;
 
   nombre: string = '';
   categoria: string = '';
@@ -23,25 +32,236 @@ export class SitioFormPage implements OnInit {
   precision: number = 0;
   cargandoUbicacion: boolean = false;
 
-  constructor() {}
+  constructor(
+    private route: ActivatedRoute,
+    private navCtrl: NavController,
+    private toastCtrl: ToastController,
+    private loadingCtrl: LoadingController,
+    private sitiosService: Sitios,
+    private ubicacionService: Ubicacion
+  ) {}
 
-  ngOnInit() {
-    // TODO: Revisar si llega parámetro :id para cargar datos en modoEdicion
+  async ngOnInit() {
+    const paramId = this.route.snapshot.paramMap.get('id');
+    if (paramId) {
+      const id = Number(paramId);
+      if (!Number.isNaN(id)) {
+        await this.cargarSitioParaEdicion(id);
+      }
+    }
   }
 
-  tomarFoto() {
-    // TODO: Capturar fotografía con @capacitor/camera y guardar con Filesystem
+  private async cargarSitioParaEdicion(id: number) {
+    const sitio = await this.sitiosService.obtenerPorId(id);
+    if (!sitio) {
+      await this.mostrarToast('No se encontró el sitio turístico solicitado.', 'warning');
+      this.navCtrl.back();
+      return;
+    }
+
+    this.modoEdicion = true;
+    this.sitioIdEdicion = sitio.id;
+    this.favoritoOriginal = sitio.favorito;
+    this.fechaRegistroOriginal = sitio.fechaRegistro;
+
+    this.nombre = sitio.nombre;
+    this.categoria = sitio.categoria;
+    this.horario = sitio.horario;
+    this.costoEntrada = sitio.costoEntrada;
+    this.descripcion = sitio.descripcion;
+    this.valoracion = sitio.valoracion;
+    this.visitado = sitio.visitado;
+    this.fotoPath = sitio.fotoPath;
+    this.latitud = sitio.latitud;
+    this.longitud = sitio.longitud;
+    this.precision = sitio.precision;
   }
 
-  seleccionarDeGaleria() {
-    // TODO: Elegir fotografía desde galería y guardar con Filesystem
+  async tomarFoto() {
+    await this.capturarYGuardarFoto(CameraSource.Camera);
   }
 
-  obtenerCoordenadasGPS() {
-    // TODO: Solicitar permisos GPS, mostrar Loading y capturar latitud, longitud y precisión
+  async seleccionarDeGaleria() {
+    await this.capturarYGuardarFoto(CameraSource.Photos);
   }
 
-  guardarSitio() {
-    // TODO: Validar campos obligatorios, evitar duplicados y guardar o actualizar en SitiosService
+  private async capturarYGuardarFoto(source: CameraSource) {
+    try {
+      const imagen = await Camera.getPhoto({
+        quality: 80,
+        allowEditing: false,
+        resultType: CameraResultType.Base64,
+        source
+      });
+
+      if (!imagen.base64String) {
+        await this.mostrarToast('No se pudo obtener la imagen.', 'warning');
+        return;
+      }
+
+      const dataUrl = `data:image/${imagen.format || 'jpeg'};base64,${imagen.base64String}`;
+      this.fotoPath = await this.sitiosService.guardarFotoLocal(dataUrl);
+      await this.mostrarToast('Fotografía guardada correctamente.', 'success');
+    } catch (error: any) {
+      const mensaje = String(error?.message || error || '').toLowerCase();
+      if (mensaje.includes('cancel') || mensaje.includes('no image')) {
+        return;
+      }
+      console.error('Error al capturar fotografía:', error);
+      await this.mostrarToast('Error al acceder a la cámara o galería.', 'danger');
+    }
+  }
+
+  async obtenerCoordenadasGPS() {
+    this.cargandoUbicacion = true;
+    const loading = await this.loadingCtrl.create({
+      message: 'Obteniendo ubicación GPS...',
+      spinner: 'crescent'
+    });
+    await loading.present();
+
+    try {
+      const coords = await this.ubicacionService.obtenerUbicacionActual();
+      this.latitud = coords.latitud;
+      this.longitud = coords.longitud;
+      this.precision = coords.precision;
+      await this.mostrarToast('Ubicación GPS capturada.', 'success');
+    } catch (error: any) {
+      console.error('Error al obtener GPS:', error);
+      await this.mostrarToast(
+        error?.message || 'No se pudo obtener la ubicación GPS. Verifica los permisos y el GPS.',
+        'danger'
+      );
+    } finally {
+      this.cargandoUbicacion = false;
+      await loading.dismiss();
+    }
+  }
+
+  async guardarSitio() {
+    const nombreLimpio = this.nombre.trim();
+    const descripcionLimpia = this.descripcion.trim();
+
+    if (!nombreLimpio) {
+      await this.mostrarToast('Ingresa el nombre del sitio turístico.', 'warning');
+      return;
+    }
+
+    if (!this.categoria) {
+      await this.mostrarToast('Selecciona una categoría.', 'warning');
+      return;
+    }
+
+    if (!descripcionLimpia) {
+      await this.mostrarToast('Ingresa una descripción del sitio.', 'warning');
+      return;
+    }
+
+    if (!this.fotoPath) {
+      await this.mostrarToast('Agrega una fotografía del sitio.', 'warning');
+      return;
+    }
+
+    if (this.latitud === 0 && this.longitud === 0) {
+      await this.mostrarToast('Captura las coordenadas GPS del sitio.', 'warning');
+      return;
+    }
+
+    const sitioData: SitioTuristico = {
+      id: this.modoEdicion && this.sitioIdEdicion ? this.sitioIdEdicion : Date.now(),
+      nombre: nombreLimpio,
+      descripcion: descripcionLimpia,
+      categoria: this.categoria,
+      valoracion: this.valoracion,
+      horario: this.horario.trim() || 'No especificado',
+      costoEntrada: this.costoEntrada.trim() || 'No especificado',
+      favorito: this.modoEdicion ? this.favoritoOriginal : false,
+      visitado: this.visitado,
+      fotoPath: this.fotoPath,
+      latitud: this.latitud,
+      longitud: this.longitud,
+      precision: this.precision,
+      fechaRegistro: this.modoEdicion && this.fechaRegistroOriginal
+        ? this.fechaRegistroOriginal
+        : new Date().toISOString()
+    };
+
+    if (this.modoEdicion) {
+      const actualizado = await this.sitiosService.actualizar(sitioData);
+      if (!actualizado) {
+        await this.mostrarToast('Ya existe otro sitio con ese nombre.', 'warning');
+        return;
+      }
+      await this.mostrarToast('Sitio turístico actualizado.', 'success');
+    } else {
+      const guardado = await this.sitiosService.guardar(sitioData);
+      if (!guardado) {
+        await this.mostrarToast('Ya existe un sitio registrado con ese nombre.', 'warning');
+        return;
+      }
+      await this.mostrarToast('Sitio turístico guardado.', 'success');
+    }
+
+    this.navCtrl.back();
+  }
+
+  private async mostrarToast(message: string, color: 'success' | 'warning' | 'danger') {
+    const toast = await this.toastCtrl.create({
+      message,
+      duration: 2200,
+      position: 'bottom',
+      color
+    });
+    await toast.present();
   }
 }
+
+
+
+// import { Component, OnInit } from '@angular/core';
+
+// @Component({
+//   selector: 'app-sitio-form',
+//   templateUrl: './sitio-form.page.html',
+//   styleUrls: ['./sitio-form.page.scss'],
+//   standalone: false
+// })
+// export class SitioFormPage implements OnInit {
+//   modoEdicion: boolean = false;
+
+//   nombre: string = '';
+//   categoria: string = '';
+//   horario: string = '';
+//   costoEntrada: string = '';
+//   descripcion: string = '';
+//   valoracion: number = 5;
+//   visitado: boolean = false;
+//   fotoPath: string = '';
+
+//   latitud: number = 0;
+//   longitud: number = 0;
+//   precision: number = 0;
+//   cargandoUbicacion: boolean = false;
+
+//   constructor() {}
+
+//   ngOnInit() {
+//     // TODO: Revisar si llega parámetro :id para cargar datos en modoEdicion
+//   }
+
+//   tomarFoto() {
+//     // TODO: Capturar fotografía con @capacitor/camera y guardar con Filesystem
+//   }
+
+//   seleccionarDeGaleria() {
+//     // TODO: Elegir fotografía desde galería y guardar con Filesystem
+//   }
+
+//   obtenerCoordenadasGPS() {
+//     // TODO: Solicitar permisos GPS, mostrar Loading y capturar latitud, longitud y precisión
+//   }
+
+//   guardarSitio() {
+//     // TODO: Validar campos obligatorios, evitar duplicados y guardar o actualizar en SitiosService
+//   }
+// }
