@@ -41,6 +41,7 @@ export class SitioFormPage implements OnInit {
     private navCtrl: NavController,
     private toastCtrl: ToastController,
     private loadingCtrl: LoadingController,
+    private alertCtrl: AlertController,
     private sitiosService: Sitios,
     private ubicacionService: Ubicacion
   ) {}
@@ -140,7 +141,8 @@ export class SitioFormPage implements OnInit {
   private async capturarYGuardarFoto(source: CameraSource) {
     try {
       const imagen = await Camera.getPhoto({
-        quality: 80,
+        quality: 65,
+        width: 1024,
         allowEditing: false,
         resultType: CameraResultType.Base64,
         source
@@ -180,10 +182,26 @@ export class SitioFormPage implements OnInit {
       await this.mostrarToast('Ubicación GPS capturada.', 'success');
     } catch (error: any) {
       console.error('Error al obtener GPS:', error);
-      await this.mostrarToast(
-        error?.message || 'No se pudo obtener la ubicación GPS. Verifica los permisos y el GPS.',
-        'danger'
-      );
+
+      const alert = await this.alertCtrl.create({
+      header: 'Error de ubicación',
+       message: error?.message || 'No se pudo obtener la ubicación GPS. Verifica los permisos.',
+        buttons: [
+    {
+      text: 'Cancelar',
+      role: 'cancel'
+    },
+    {
+      text: 'Reintentar',
+      handler: () => {
+        this.obtenerCoordenadasGPS();
+      }
+    }
+  ]
+});
+
+await alert.present();
+
     } finally {
       this.cargandoUbicacion = false;
       await loading.dismiss();
@@ -209,12 +227,20 @@ export class SitioFormPage implements OnInit {
       return;
     }
 
+    if (this.valoracion < 1 || this.valoracion > 5) {
+     await this.mostrarToast(
+      'La valoración debe estar entre 1 y 5 estrellas.',
+      'warning'
+      );
+     return;
+   }
+
     if (!this.fotoPath) {
       await this.mostrarToast('Agrega una fotografía del sitio.', 'warning');
       return;
     }
 
-    if (this.latitud === 0 && this.longitud === 0) {
+    if (this.latitud === 0) {
       await this.mostrarToast('Captura las coordenadas GPS del sitio.', 'warning');
       return;
     }
@@ -259,7 +285,9 @@ export class SitioFormPage implements OnInit {
       await this.mostrarToast('Sitio turístico guardado.', 'success');
     }
 
-    this.navCtrl.back();
+    this.limpiarFormulario();
+
+    this.navCtrl.navigateRoot('/tabs/explorar');
   }
 
   private async mostrarToast(message: string, color: 'success' | 'warning' | 'danger') {
@@ -271,6 +299,23 @@ export class SitioFormPage implements OnInit {
     });
     await toast.present();
   }
+  
+  private limpiarFormulario() {
+  this.nombre = '';
+  this.categoria = '';
+  this.horario = '';
+  this.horaApertura = '08:00';
+  this.horaCierre = '18:00';
+  this.costoEntrada = '';
+  this.descripcion = '';
+  this.valoracion = 5;
+  this.visitado = false;
+  this.fotoPath = '';
+  this.latitud = 0;
+  this.longitud = 0;
+  this.precision = 0;
+}
+
 }
 
 
