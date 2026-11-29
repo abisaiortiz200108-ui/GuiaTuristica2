@@ -21,6 +21,10 @@ export class SitioFormPage implements OnInit {
   nombre: string = '';
   categoria: string = '';
   horario: string = '';
+  
+  horaApertura: string = '08:00';
+  horaCierre: string = '18:00';
+
   costoEntrada: string = '';
   descripcion: string = '';
   valoracion: number = 5;
@@ -75,6 +79,54 @@ export class SitioFormPage implements OnInit {
     this.latitud = sitio.latitud;
     this.longitud = sitio.longitud;
     this.precision = sitio.precision;
+  }
+
+ 
+  onHoraAperturaChange(event: any) {
+    const normalizada = this.normalizarHora24(event?.detail?.value);
+    if (!normalizada) return;
+
+    this.horaApertura = normalizada;
+    this.actualizarRangoHorario();
+  }
+
+  onHoraCierreChange(event: any) {
+    const normalizada = this.normalizarHora24(event?.detail?.value);
+    if (!normalizada) return;
+
+    this.horaCierre = normalizada;
+    this.actualizarRangoHorario();
+  }
+
+  private actualizarRangoHorario() {
+    const inicio = this.formatearHora12h(this.horaApertura);
+    const fin = this.formatearHora12h(this.horaCierre);
+    this.horario = `${inicio} - ${fin}`;
+  }
+
+  private normalizarHora24(valor: any): string | null {
+    if (!valor) return null;
+
+    const parteHora = String(valor).includes('T')
+      ? String(valor).split('T')[1]
+      : String(valor);
+
+    const [horasStr, minutosStr] = parteHora.split(':');
+    const horas = Number(horasStr);
+    const minutos = minutosStr ? minutosStr.slice(0, 2) : '00';
+
+    if (Number.isNaN(horas)) return null;
+    return `${String(horas).padStart(2, '0')}:${minutos}`;
+  }
+
+  private formatearHora12h(hora24: string): string {
+    const [horasStr, minutosStr] = hora24.split(':');
+    const horas = Number(horasStr);
+    const minutos = minutosStr || '00';
+
+    const periodo = horas >= 12 ? 'PM' : 'AM';
+    const hora12 = horas % 12 === 0 ? 12 : horas % 12;
+    return `${hora12}:${minutos} ${periodo}`;
   }
 
   async tomarFoto() {
@@ -165,6 +217,11 @@ export class SitioFormPage implements OnInit {
     if (this.latitud === 0 && this.longitud === 0) {
       await this.mostrarToast('Captura las coordenadas GPS del sitio.', 'warning');
       return;
+    }
+
+    // 3. Asegura que horario tenga el rango formado por apertura y cierre si no se tocó antes
+    if (!this.horario.trim()) {
+      this.actualizarRangoHorario();
     }
 
     const sitioData: SitioTuristico = {

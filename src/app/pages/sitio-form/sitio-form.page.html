@@ -49,7 +49,67 @@
           </ion-item>
         </div>
 
-        <div class="two-cols">
+         <div class="two-cols">
+          <div class="field-group">
+            <label class="field-label">Horario</label>
+            
+          </div>
+           </div>
+
+  <div class="two-cols">
+  <div class="field-group">  
+    <label class="field-label">Abre</label>
+    <ion-item lines="none" class="styled-input">
+      <ion-icon slot="start" name="time-outline" class="input-icon"></ion-icon>
+      <ion-datetime-button datetime="horaAperturaPicker" slot="end"></ion-datetime-button>
+    </ion-item>
+
+    <ion-modal [keepContentsMounted]="true">
+      <ng-template>
+        <ion-datetime
+          id="horaAperturaPicker"
+          presentation="time"
+          hour-cycle="h12"
+          [value]="horaApertura"
+          (ionChange)="onHoraAperturaChange($event)">
+        </ion-datetime>
+      </ng-template>
+    </ion-modal>
+  </div>
+
+  <div class="field-group">
+    <label class="field-label">Cierra</label>
+    <ion-item lines="none" class="styled-input">
+      <ion-icon slot="start" name="time-outline" class="input-icon"></ion-icon>
+      <ion-datetime-button datetime="horaCierrePicker" slot="end"></ion-datetime-button>
+    </ion-item>
+
+    <ion-modal [keepContentsMounted]="true">
+      <ng-template>
+        <ion-datetime
+          id="horaCierrePicker"
+          presentation="time"
+          hour-cycle="h12"
+          [value]="horaCierre"
+          (ionChange)="onHoraCierreChange($event)">
+        </ion-datetime>
+      </ng-template>
+    </ion-modal>
+  </div>
+</div>
+
+<div class="field-group">
+  <label class="field-label">Costo Entrada</label>
+  <ion-item lines="none" class="styled-input">
+    <ion-icon slot="start" name="cash-outline" class="input-icon"></ion-icon>
+    <ion-input
+      type="text"
+      [(ngModel)]="costoEntrada"
+      placeholder="Gratis / L. 50">
+    </ion-input>
+  </ion-item>
+</div>
+        <!-- <div class="two-cols">
           <div class="field-group">
             <label class="field-label">Horario</label>
             <ion-item lines="none" class="styled-input">
@@ -73,7 +133,7 @@
               </ion-input>
             </ion-item>
           </div>
-        </div>
+        </div> -->
       </ion-card-content>
     </ion-card>
 
