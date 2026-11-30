@@ -56,6 +56,13 @@ export class SitioFormPage implements OnInit {
     }
   }
 
+    ionViewWillEnter() {
+    if (!this.route.snapshot.paramMap.get('id')) {
+      this.modoEdicion = false;
+      this.limpiarFormulario();
+    }
+  }
+
   private async cargarSitioParaEdicion(id: number) {
     const sitio = await this.sitiosService.obtenerPorId(id);
     if (!sitio) {
@@ -314,6 +321,10 @@ await alert.present();
   this.latitud = 0;
   this.longitud = 0;
   this.precision = 0;
+    this.modoEdicion = false;
+    this.sitioIdEdicion = undefined;
+    this.favoritoOriginal = false;
+    this.fechaRegistroOriginal = undefined;
 }
 
 }
