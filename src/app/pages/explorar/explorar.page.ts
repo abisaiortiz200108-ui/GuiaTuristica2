@@ -1,5 +1,7 @@
-import { Component } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit } from '@angular/core';
+import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
+import { filter } from 'rxjs/operators';
 import { AlertController, ToastController } from '@ionic/angular';
 import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
 import { SitioTuristico } from '../../models/sitio.model';
@@ -12,7 +14,8 @@ import { Ubicacion } from '../../services/ubicacion';
   styleUrls: ['./explorar.page.scss'],
   standalone: false
 })
-export class ExplorarPage {
+export class ExplorarPage implements OnInit, OnDestroy {
+  private navSub?: Subscription;
   textoBusqueda: string = '';
   categoriaSeleccionada: string = 'Todas';
   ordenPor: 'distancia' | 'valoracion' = 'distancia';
@@ -26,8 +29,36 @@ export class ExplorarPage {
     private route: ActivatedRoute,
     private router: Router,
     private alertCtrl: AlertController,
-    private toastCtrl: ToastController
+    private toastCtrl: ToastController,
+    private zone: NgZone,
+    private cdr: ChangeDetectorRef
   ) {}
+
+  ngOnInit() {
+    // Al terminar CUALQUIER navegación, recargar el listado (no depende del nombre de la ruta)
+    this.navSub = this.router.events
+      .pipe(filter(e => e instanceof NavigationEnd))
+      .subscribe((e: any) => {
+        const url: string = e.urlAfterRedirects || e.url || '';
+        if (url.includes('explorar')) {
+          // Parámetros enviados desde Inicio (categoría / orden), leídos de la URL nueva
+          const q = this.router.parseUrl(url).queryParams;
+          if (q['categoria']) this.categoriaSeleccionada = q['categoria'];
+          if (q['orden'] === 'distancia' || q['orden'] === 'valoracion') this.ordenPor = q['orden'];
+        }
+        this.zone.run(async () => {
+          await this.cargarSitios();
+          this.cdr.detectChanges();
+        });
+      });
+
+    // Carga inicial al crearse la página
+    this.cargarSitios().then(() => this.cdr.detectChanges());
+  }
+
+  ngOnDestroy() {
+    this.navSub?.unsubscribe();
+  }
 
   async ionViewWillEnter() {
     // Parámetros enviados desde Inicio (solo si vienen)
@@ -38,6 +69,7 @@ export class ExplorarPage {
     if (orden === 'distancia' || orden === 'valoracion') this.ordenPor = orden;
 
     await this.cargarSitios();
+    this.cdr.detectChanges();
   }
 
   private async cargarSitios() {

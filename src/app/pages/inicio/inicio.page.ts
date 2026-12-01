@@ -1,5 +1,7 @@
-import { Component } from '@angular/core';
-import { Router } from '@angular/router';
+import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit } from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
+import { filter } from 'rxjs/operators';
 import { AlertController, LoadingController } from '@ionic/angular';
 import { SitioTuristico } from '../../models/sitio.model';
 import { Sitios } from '../../services/sitios';
@@ -11,7 +13,9 @@ import { Ubicacion } from '../../services/ubicacion';
   styleUrls: ['./inicio.page.scss'],
   standalone: false
 })
-export class InicioPage {
+export class InicioPage implements OnInit, OnDestroy {
+  private navSub?: Subscription;
+  private obteniendoGPS = false;
   totalSitios: number = 0;
   totalFavoritos: number = 0;
   totalVisitados: number = 0;
@@ -33,17 +37,57 @@ export class InicioPage {
     private ubicacionService: Ubicacion,
     private router: Router,
     private loadingCtrl: LoadingController,
-    private alertCtrl: AlertController
+    private alertCtrl: AlertController,
+    private zone: NgZone,
+    private cdr: ChangeDetectorRef
   ) {}
+
+  ngOnInit() {
+    // Al terminar CUALQUIER navegación, refrescar Inicio (es barato: solo lee y cuenta).
+    // Así no depende del nombre de la ruta ni de los eventos de Ionic.
+    this.navSub = this.router.events
+      .pipe(filter(e => e instanceof NavigationEnd))
+      .subscribe(() => {
+        this.zone.run(async () => {
+          await this.refrescarSinGPS();
+          this.cdr.detectChanges();
+        });
+      });
+
+    // Carga inicial al crearse la página
+    this.refrescarSinGPS().then(() => this.cdr.detectChanges());
+  }
+
+  ngOnDestroy() {
+    this.navSub?.unsubscribe();
+  }
+
+  // Recarga datos y recalcula cercanos con la última ubicación conocida (sin Loading)
+  private async refrescarSinGPS() {
+    await this.cargarDatos();
+    const pos = (this.ubicacionService as any).ultimaUbicacion;
+    if (!pos) return;
+
+    const lista = await this.sitiosService.obtenerTodos();
+    lista.forEach((s: any) => {
+      s.distanciaKm = this.ubicacionService.calcularDistanciaKm(
+        pos.latitud, pos.longitud, s.latitud, s.longitud
+      );
+    });
+    this.ubicacionDisponible = true;
+    this.sitiosCercanos = [...lista]
+      .sort((a: any, b: any) => (a.distanciaKm ?? Infinity) - (b.distanciaKm ?? Infinity))
+      .slice(0, 3);
+  }
 
   async ionViewWillEnter() {
     await this.cargarDatos();
-    await this.actualizarUbicacion();
+    this.cdr.detectChanges();
+    await this.actualizarUbicacion(true);
+    this.cdr.detectChanges();
   }
 
   private async cargarDatos() {
-    console.log('Inicio cargando...', await this.sitiosService.obtenerTodos());
-    
     const lista = await this.sitiosService.obtenerTodos();
 
     this.totalSitios = lista.length;
@@ -59,16 +103,25 @@ export class InicioPage {
       .slice(0, 3);
   }
 
-  async actualizarUbicacion() {
+  // silencioso = true  -> actualización automática al entrar (sin Loading ni Alert)
+  // silencioso = false -> la pidió el usuario con el botón (con Loading y Alert si falla)
+  async actualizarUbicacion(silencioso: boolean = false) {
+    if (this.obteniendoGPS) return;
+
     const lista = await this.sitiosService.obtenerTodos();
     if (lista.length === 0) {
       this.sitiosCercanos = [];
       this.ubicacionDisponible = false;
+      this.cdr.detectChanges();
       return;
     }
 
-    const loading = await this.loadingCtrl.create({ message: 'Obteniendo ubicación...' });
-    await loading.present();
+    this.obteniendoGPS = true;
+    let loading: HTMLIonLoadingElement | undefined;
+    if (!silencioso) {
+      loading = await this.loadingCtrl.create({ message: 'Obteniendo ubicación...' });
+      await loading.present();
+    }
 
     try {
       const pos = await this.ubicacionService.obtenerUbicacionActual();
@@ -88,9 +141,15 @@ export class InicioPage {
     } catch (error) {
       this.ubicacionDisponible = false;
       this.sitiosCercanos = [];
-      await this.mostrarAlertaGPS();
+      if (!silencioso) {
+        await this.mostrarAlertaGPS();
+      }
     } finally {
-      await loading.dismiss();
+      this.obteniendoGPS = false;
+      if (loading) {
+        await loading.dismiss();
+      }
+      this.cdr.detectChanges();
     }
   }
 

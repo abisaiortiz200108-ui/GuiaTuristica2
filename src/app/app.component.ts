@@ -1,4 +1,5 @@
-import { Component } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
+import { Sitios } from './services/sitios';
 
 @Component({
   selector: 'app-root',
@@ -6,6 +7,11 @@ import { Component } from '@angular/core';
   styleUrls: ['app.component.scss'],
   standalone: false,
 })
-export class AppComponent {
-  constructor() {}
+export class AppComponent implements OnInit {
+  constructor(private sitiosService: Sitios) {}
+
+  async ngOnInit() {
+    const oscuro = await this.sitiosService.obtenerModoOscuro();
+    document.body.classList.toggle('ion-palette-dark', oscuro);
+  }
 }

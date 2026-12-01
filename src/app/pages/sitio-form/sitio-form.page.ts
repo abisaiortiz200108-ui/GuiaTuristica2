@@ -1,6 +1,6 @@
-import { Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, NgZone, OnInit } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
-import {  AlertController, LoadingController, NavController, ToastController } from '@ionic/angular';
+import { AlertController, LoadingController, NavController, ToastController } from '@ionic/angular';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { SitioTuristico } from '../../models/sitio.model';
 import { Sitios } from '../../services/sitios';
@@ -21,7 +21,7 @@ export class SitioFormPage implements OnInit {
   nombre: string = '';
   categoria: string = '';
   horario: string = '';
-  
+
   horaApertura: string = '08:00';
   horaCierre: string = '18:00';
 
@@ -43,7 +43,9 @@ export class SitioFormPage implements OnInit {
     private loadingCtrl: LoadingController,
     private alertCtrl: AlertController,
     private sitiosService: Sitios,
-    private ubicacionService: Ubicacion
+    private ubicacionService: Ubicacion,
+    private zone: NgZone,
+    private cdr: ChangeDetectorRef
   ) {}
 
   async ngOnInit() {
@@ -56,10 +58,12 @@ export class SitioFormPage implements OnInit {
     }
   }
 
-    ionViewWillEnter() {
+  // Al entrar a la pestaña "Agregar" (sin :id) el formulario empieza vacío
+  ionViewWillEnter() {
     if (!this.route.snapshot.paramMap.get('id')) {
       this.modoEdicion = false;
       this.limpiarFormulario();
+      this.cdr.detectChanges();
     }
   }
 
@@ -87,9 +91,9 @@ export class SitioFormPage implements OnInit {
     this.latitud = sitio.latitud;
     this.longitud = sitio.longitud;
     this.precision = sitio.precision;
+    this.cdr.detectChanges();
   }
 
- 
   onHoraAperturaChange(event: any) {
     const normalizada = this.normalizarHora24(event?.detail?.value);
     if (!normalizada) return;
@@ -161,7 +165,15 @@ export class SitioFormPage implements OnInit {
       }
 
       const dataUrl = `data:image/${imagen.format || 'jpeg'};base64,${imagen.base64String}`;
-      this.fotoPath = await this.sitiosService.guardarFotoLocal(dataUrl);
+      const ruta = await this.sitiosService.guardarFotoLocal(dataUrl);
+
+      // La cámara/galería responde fuera de la zona de Angular: entramos a ella
+      // y forzamos el redibujado para que la foto se vea de inmediato.
+      this.zone.run(() => {
+        this.fotoPath = ruta;
+        this.cdr.detectChanges();
+      });
+
       await this.mostrarToast('Fotografía guardada correctamente.', 'success');
     } catch (error: any) {
       const mensaje = String(error?.message || error || '').toLowerCase();
@@ -174,7 +186,11 @@ export class SitioFormPage implements OnInit {
   }
 
   async obtenerCoordenadasGPS() {
-    this.cargandoUbicacion = true;
+    this.zone.run(() => {
+      this.cargandoUbicacion = true;
+      this.cdr.detectChanges();
+    });
+
     const loading = await this.loadingCtrl.create({
       message: 'Obteniendo ubicación GPS...',
       spinner: 'crescent'
@@ -183,34 +199,42 @@ export class SitioFormPage implements OnInit {
 
     try {
       const coords = await this.ubicacionService.obtenerUbicacionActual();
-      this.latitud = coords.latitud;
-      this.longitud = coords.longitud;
-      this.precision = coords.precision;
+
+      // El GPS también responde fuera de la zona de Angular
+      this.zone.run(() => {
+        this.latitud = coords.latitud;
+        this.longitud = coords.longitud;
+        this.precision = coords.precision;
+        this.cdr.detectChanges();
+      });
+
       await this.mostrarToast('Ubicación GPS capturada.', 'success');
     } catch (error: any) {
       console.error('Error al obtener GPS:', error);
 
       const alert = await this.alertCtrl.create({
-      header: 'Error de ubicación',
-       message: error?.message || 'No se pudo obtener la ubicación GPS. Verifica los permisos.',
+        header: 'Error de ubicación',
+        message: error?.message || 'No se pudo obtener la ubicación GPS. Verifica los permisos.',
         buttons: [
-    {
-      text: 'Cancelar',
-      role: 'cancel'
-    },
-    {
-      text: 'Reintentar',
-      handler: () => {
-        this.obtenerCoordenadasGPS();
-      }
-    }
-  ]
-});
+          {
+            text: 'Cancelar',
+            role: 'cancel'
+          },
+          {
+            text: 'Reintentar',
+            handler: () => {
+              this.obtenerCoordenadasGPS();
+            }
+          }
+        ]
+      });
 
-await alert.present();
-
+      await alert.present();
     } finally {
-      this.cargandoUbicacion = false;
+      this.zone.run(() => {
+        this.cargandoUbicacion = false;
+        this.cdr.detectChanges();
+      });
       await loading.dismiss();
     }
   }
@@ -235,12 +259,12 @@ await alert.present();
     }
 
     if (this.valoracion < 1 || this.valoracion > 5) {
-     await this.mostrarToast(
-      'La valoración debe estar entre 1 y 5 estrellas.',
-      'warning'
+      await this.mostrarToast(
+        'La valoración debe estar entre 1 y 5 estrellas.',
+        'warning'
       );
-     return;
-   }
+      return;
+    }
 
     if (!this.fotoPath) {
       await this.mostrarToast('Agrega una fotografía del sitio.', 'warning');
@@ -252,7 +276,7 @@ await alert.present();
       return;
     }
 
-    // 3. Asegura que horario tenga el rango formado por apertura y cierre si no se tocó antes
+    // Asegura que horario tenga el rango formado por apertura y cierre si no se tocó antes
     if (!this.horario.trim()) {
       this.actualizarRangoHorario();
     }
@@ -293,6 +317,7 @@ await alert.present();
     }
 
     this.limpiarFormulario();
+    this.cdr.detectChanges();
 
     this.navCtrl.navigateRoot('/tabs/explorar');
   }
@@ -306,75 +331,24 @@ await alert.present();
     });
     await toast.present();
   }
-  
+
   private limpiarFormulario() {
-  this.nombre = '';
-  this.categoria = '';
-  this.horario = '';
-  this.horaApertura = '08:00';
-  this.horaCierre = '18:00';
-  this.costoEntrada = '';
-  this.descripcion = '';
-  this.valoracion = 5;
-  this.visitado = false;
-  this.fotoPath = '';
-  this.latitud = 0;
-  this.longitud = 0;
-  this.precision = 0;
+    this.nombre = '';
+    this.categoria = '';
+    this.horario = '';
+    this.horaApertura = '08:00';
+    this.horaCierre = '18:00';
+    this.costoEntrada = '';
+    this.descripcion = '';
+    this.valoracion = 5;
+    this.visitado = false;
+    this.fotoPath = '';
+    this.latitud = 0;
+    this.longitud = 0;
+    this.precision = 0;
     this.modoEdicion = false;
     this.sitioIdEdicion = undefined;
     this.favoritoOriginal = false;
     this.fechaRegistroOriginal = undefined;
+  }
 }
-
-}
-
-
-
-// import { Component, OnInit } from '@angular/core';
-
-// @Component({
-//   selector: 'app-sitio-form',
-//   templateUrl: './sitio-form.page.html',
-//   styleUrls: ['./sitio-form.page.scss'],
-//   standalone: false
-// })
-// export class SitioFormPage implements OnInit {
-//   modoEdicion: boolean = false;
-
-//   nombre: string = '';
-//   categoria: string = '';
-//   horario: string = '';
-//   costoEntrada: string = '';
-//   descripcion: string = '';
-//   valoracion: number = 5;
-//   visitado: boolean = false;
-//   fotoPath: string = '';
-
-//   latitud: number = 0;
-//   longitud: number = 0;
-//   precision: number = 0;
-//   cargandoUbicacion: boolean = false;
-
-//   constructor() {}
-
-//   ngOnInit() {
-//     // TODO: Revisar si llega parámetro :id para cargar datos en modoEdicion
-//   }
-
-//   tomarFoto() {
-//     // TODO: Capturar fotografía con @capacitor/camera y guardar con Filesystem
-//   }
-
-//   seleccionarDeGaleria() {
-//     // TODO: Elegir fotografía desde galería y guardar con Filesystem
-//   }
-
-//   obtenerCoordenadasGPS() {
-//     // TODO: Solicitar permisos GPS, mostrar Loading y capturar latitud, longitud y precisión
-//   }
-
-//   guardarSitio() {
-//     // TODO: Validar campos obligatorios, evitar duplicados y guardar o actualizar en SitiosService
-//   }
-// }

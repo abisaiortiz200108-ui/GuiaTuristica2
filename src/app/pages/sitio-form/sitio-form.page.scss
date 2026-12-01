@@ -265,3 +265,15 @@
     height: 44px;
   }
 }
+// Botones de hora (Abre / Cierra)
+ion-datetime-button::part(native) {
+  background: #e9e9eb;
+  color: #000000;
+  font-weight: 600;
+}
+
+// En modo oscuro: fondo oscuro y texto claro
+:host-context(body.ion-palette-dark) ion-datetime-button::part(native) {
+  background: #3a3a3c;
+  color: #ffffff;
+}
