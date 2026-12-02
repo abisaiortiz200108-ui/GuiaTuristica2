@@ -31,6 +31,7 @@ export class FavoritosPage {
   async ionViewWillEnter() {
     await this.cargarListas();
     this.modoOscuro = await this.sitiosService.obtenerModoOscuro();
+    document.body.classList.toggle('ion-palette-dark', this.modoOscuro);
     this.hapticsActivo = await this.sitiosService.obtenerHaptics();
     this.cdr.markForCheck(); // refresca la pantalla con los datos cargados
   }
@@ -46,36 +47,47 @@ export class FavoritosPage {
     this.router.navigate(['/detalle', id]);
   }
 
+  // Vibración fiable en Android: usa el motor directamente (vibrate)
+  // y, si falla, prueba con impact. Los errores se muestran en consola.
+  private async vibrar() {
+    if (!this.hapticsActivo) return;
+    try {
+      await Haptics.vibrate({ duration: 150 });
+    } catch (error) {
+      console.error('Haptics.vibrate falló:', error);
+      try {
+        await Haptics.impact({ style: ImpactStyle.Heavy });
+      } catch (error2) {
+        console.error('Haptics.impact falló:', error2);
+      }
+    }
+  }
+
   async quitarFavorito(event: Event, id: number) {
     event.stopPropagation(); // evita que también se abra el detalle
 
     await this.sitiosService.alternarFavorito(id);
-
-    if (this.hapticsActivo) {
-      try {
-        await Haptics.impact({ style: ImpactStyle.Light });
-      } catch {
-        // En el navegador puede no haber vibración
-      }
-    }
+    await this.vibrar();
 
     await this.cargarListas();
     await this.mostrarToast('Quitado de favoritos');
   }
 
-  async cambiarModoOscuro() {
+  // Acepta el evento del toggle (usa el valor real del interruptor) o nada
+  async cambiarModoOscuro(event?: any) {
+    if (event?.detail?.checked !== undefined) {
+      this.modoOscuro = event.detail.checked;
+    }
     document.body.classList.toggle('ion-palette-dark', this.modoOscuro);
     await this.sitiosService.guardarModoOscuro(this.modoOscuro);
   }
 
-  async cambiarHaptics() {
-    await this.sitiosService.guardarHaptics(this.hapticsActivo);
-
-    if (this.hapticsActivo) {
-      try {
-        await Haptics.impact({ style: ImpactStyle.Light }); // pequeña vibración de prueba
-      } catch {}
+  async cambiarHaptics(event?: any) {
+    if (event?.detail?.checked !== undefined) {
+      this.hapticsActivo = event.detail.checked;
     }
+    await this.sitiosService.guardarHaptics(this.hapticsActivo);
+    await this.vibrar(); // vibración de prueba al activarlo
   }
 
   async confirmarLimpiarDatos() {

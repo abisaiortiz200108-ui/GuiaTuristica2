@@ -49,6 +49,9 @@
   <!-- Permiso de Notificaciones Locales (Android 13+) -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+  <!-- Permiso para que vibre -->
+  <uses-permission android:name="android.permission.VIBRATE" />
+
 
   <uses-permission android:name="android.permission.INTERNET" />
 </manifest>
